@@ -62,44 +62,56 @@ print(f"Pipeline: {len(df_pipeline)} loans, ${df_pipeline['notional'].sum()/1e9:
 
 # ── 2. HEDGE POSITION ────────────────────────────────────────────────────────
 
+pipeline_notional = df_pipeline[df_pipeline["status"] == "Locked"]["notional"].sum()
+pipeline_dv01 = pipeline_notional * 0.00085 / 1000
+
 coupons = ["5.0", "5.5", "6.0", "6.5", "7.0"]
 settlements = ["TBA FWD 1M", "TBA FWD 2M", "TBA FWD 3M"]
 treasury_tenors = ["2Y", "5Y", "10Y", "30Y"]
 
 hedge_positions = []
 
-for coupon in coupons:
-    for settlement in settlements:
-        notional = round(random.randint(-500, 500) * 1e6, -6)
-        price = round(100 + np.random.normal(0, 1.5), 4)
-        dv01 = round(notional * 0.00085 / 1000, 2)
+tba_hedge_total = pipeline_dv01 * 0.75
+tba_weights = [0.10, 0.20, 0.35, 0.25, 0.10]
+
+for i, coupon in enumerate(coupons):
+    coupon_dv01 = tba_hedge_total * tba_weights[i]
+    for j, settlement in enumerate(settlements):
+        settle_weight = [0.50, 0.30, 0.20][j]
+        pos_dv01 = coupon_dv01 * settle_weight
+        notional = round(-(pos_dv01 * 1000 / 0.00085), -6)
+        price = round(100 + np.random.normal(0, 0.5), 4)
         hedge_positions.append({
             "instrument": f"UMBS {coupon}",
             "type": "TBA",
             "settlement": settlement,
             "notional": notional,
             "price": price,
-            "dv01": dv01,
+            "dv01": round(-pos_dv01, 2),
             "bucket": f"{coupon} coupon"
         })
 
+treasury_hedge_total = pipeline_dv01 * 0.25
+dv01_map = {"2Y": 0.00018, "5Y": 0.00045, "10Y": 0.00088, "30Y": 0.00178}
+tsy_weights = {"2Y": 0.10, "5Y": 0.20, "10Y": 0.45, "30Y": 0.25}
+
 for tenor in treasury_tenors:
-    notional = round(random.randint(-300, 300) * 1e6, -6)
-    dv01_map = {"2Y": 0.00018, "5Y": 0.00045, "10Y": 0.00088, "30Y": 0.00178}
-    dv01 = round(notional * dv01_map[tenor] / 1000, 2)
+    pos_dv01 = treasury_hedge_total * tsy_weights[tenor]
+    notional = round(-(pos_dv01 * 1000 / dv01_map[tenor]), -6)
     hedge_positions.append({
         "instrument": f"UST {tenor}",
         "type": "Treasury",
         "settlement": "Spot",
         "notional": notional,
         "price": round(98 + np.random.normal(0, 2), 4),
-        "dv01": dv01,
+        "dv01": round(-pos_dv01, 2),
         "bucket": tenor
     })
 
 df_hedge = pd.DataFrame(hedge_positions)
 df_hedge.to_sql("hedge_positions", conn, if_exists="replace", index=False)
 print(f"Hedge: {len(df_hedge)} positions, net DV01 ${df_hedge['dv01'].sum():,.0f}")
+print(f"Pipeline DV01: ${pipeline_dv01:,.0f}, coverage: {abs(df_hedge['dv01'].sum())/pipeline_dv01*100:.1f}%")
 
 # ── 3. MSR PORTFOLIO ─────────────────────────────────────────────────────────
 
