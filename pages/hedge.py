@@ -173,3 +173,83 @@ fig3.update_layout(
     font=dict(size=11)
 )
 st.plotly_chart(fig3, use_container_width=True)
+
+st.divider()
+st.markdown("**Settlement slot coverage**")
+st.caption("Hedge notional vs estimated pipeline closing by settlement month")
+
+from data.queries import get_pipeline_summary
+pipeline_df = get_pipeline_summary()
+locked = pipeline_df[pipeline_df["status"] == "Locked"].copy()
+locked["lock_expiry"] = pd.to_datetime(locked["lock_expiry"])
+
+today = pd.Timestamp.today()
+m1_end = today + pd.DateOffset(months=1)
+m2_end = today + pd.DateOffset(months=2)
+m3_end = today + pd.DateOffset(months=3)
+
+pipe_m1 = locked[locked["lock_expiry"] <= m1_end]["notional"].sum()
+pipe_m2 = locked[(locked["lock_expiry"] > m1_end) & (locked["lock_expiry"] <= m2_end)]["notional"].sum()
+pipe_m3 = locked[(locked["lock_expiry"] > m2_end) & (locked["lock_expiry"] <= m3_end)]["notional"].sum()
+
+tba = positions[positions["type"] == "TBA"]
+hedge_m1 = abs(tba[tba["settlement"] == "TBA FWD 1M"]["notional"].sum())
+hedge_m2 = abs(tba[tba["settlement"] == "TBA FWD 2M"]["notional"].sum())
+hedge_m3 = abs(tba[tba["settlement"] == "TBA FWD 3M"]["notional"].sum())
+
+def coverage_status(hedge, pipeline):
+    if pipeline == 0:
+        return "n/a", "off target"
+    ratio = hedge / pipeline * 100
+    status = "ok" if 85 <= ratio <= 115 else "review"
+    return f"{ratio:.1f}%", status
+
+cov1, stat1 = coverage_status(hedge_m1, pipe_m1)
+cov2, stat2 = coverage_status(hedge_m2, pipe_m2)
+cov3, stat3 = coverage_status(hedge_m3, pipe_m3)
+
+slot_data = pd.DataFrame({
+    "Settlement": ["FWD 1M", "FWD 2M", "FWD 3M"],
+    "Pipeline closing ($M)": [
+        f"${pipe_m1/1e6:.0f}M",
+        f"${pipe_m2/1e6:.0f}M",
+        f"${pipe_m3/1e6:.0f}M"
+    ],
+    "Hedge notional ($M)": [
+        f"${hedge_m1/1e6:.0f}M",
+        f"${hedge_m2/1e6:.0f}M",
+        f"${hedge_m3/1e6:.0f}M"
+    ],
+    "Coverage": [cov1, cov2, cov3],
+    "Status": [stat1, stat2, stat3]
+})
+
+st.dataframe(slot_data, use_container_width=True, hide_index=True)
+
+slot_fig = go.Figure()
+slot_fig.add_trace(go.Bar(
+    name="Pipeline closing",
+    x=["FWD 1M", "FWD 2M", "FWD 3M"],
+    y=[pipe_m1/1e6, pipe_m2/1e6, pipe_m3/1e6],
+    marker_color="#002C5E",
+    marker_line_width=0
+))
+slot_fig.add_trace(go.Bar(
+    name="Hedge notional",
+    x=["FWD 1M", "FWD 2M", "FWD 3M"],
+    y=[hedge_m1/1e6, hedge_m2/1e6, hedge_m3/1e6],
+    marker_color="#A81F2F",
+    marker_line_width=0
+))
+slot_fig.update_layout(
+    barmode="group",
+    height=260,
+    margin=dict(l=0, r=0, t=8, b=0),
+    paper_bgcolor="rgba(0,0,0,0)",
+    plot_bgcolor="rgba(0,0,0,0)",
+    yaxis=dict(gridcolor="rgba(128,128,128,0.15)", title="Notional ($M)"),
+    xaxis=dict(title=""),
+    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+    font=dict(size=11)
+)
+st.plotly_chart(slot_fig, use_container_width=True)
