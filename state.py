@@ -21,3 +21,4 @@ class CompanyIntelState(TypedDict):
     status: Annotated[Optional[str], keep_last]
     recommendation: Annotated[Optional[str], keep_last] 
     discovered_lenders: Annotated[Optional[list], keep_last]
+    morning_brief: Annotated[Optional[dict], keep_last]
